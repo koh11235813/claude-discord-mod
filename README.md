@@ -7,8 +7,9 @@ Claude Code の対話セッションを、Discord の Rich Presence として自
 ## 必要なもの
 
 - function hooks の mod を読み込める Claude Code
-- `python3`（標準ライブラリだけを使うので、追加の install は要りません）
-- Discord のデスクトップアプリ（macOS か Linux。Windows には対応していません）
+- `python3`
+- Discord のデスクトップアプリ
+- macOS もしくはLinux (Windows非対応)
 
 ## インストール
 
@@ -67,7 +68,7 @@ claude plugin install discord-presence --marketplace koh11235813/claude-discord-
 ## 制限
 
 - token の合計は `/cost` より少なめに出ます。advisor、Web ツール、auto mode の classifier、他の mod のモデル呼び出しは数えていません。
-- 画像は GitHub 上のこの repo の `assets/monet/` から Discord が取りに行きます。repo の名前や置き場所を変えると、画像は出なくなります。
+- 画像は GitHub 上のこの repo の `assets/monet/` から Discord が取りに行きます。
 
 ## 開発
 
@@ -78,7 +79,7 @@ cd helper && python3 -m unittest test_discord_presence.py
 
 ## 画像について
 
-Anthropic のロゴは、商標ガイドラインで事前の許可が要るとされているので使っていません。代わりに、同じ「Claude」の Claude Monet の絵を使っています。セッションを起動するたびに次の9枚から1枚を選び、そのセッションの間は変えません。ただし、設定を変えたときや更新を取り込んだときなど、プラグインが読み込み直されると選び直します。
+Anthropic のロゴは、商標ガイドラインで事前の許可が要るとされているので使っていません。代わりに、(ネタとして) Claude Monet の絵を使っています。セッションを起動するたびに次の9枚から1枚を選び、そのセッションの間は変えません。ただし、設定を変えたときや更新を取り込んだときなど、プラグインが読み込み直されると選び直します。
 
 どれも [WikiArt](https://www.wikiart.org/) の作品ページでパブリックドメインと表示され、パブリックドメインの作品の画像は複製・配布・表示を無制限に許すと書かれています。題名と年は作品ページの表記のままです。どれも正方形に切り抜き、1024×1024 に縮小しました。
 
