@@ -2,12 +2,7 @@
 
 Claude Code の対話セッションを、Discord の Rich Presence として自分のプロフィールに出す Claude Code の mod です。
 
-```
-Claude Code
-Opus 5.5 · 考え中
-12.3M tokens · ctx 42%
-01:23:45 経過
-```
+![Discord のプロフィールに出た表示の例](assets/img/example.png)
 
 ## 必要なもの
 
@@ -101,4 +96,4 @@ Anthropic のロゴは、商標ガイドラインで事前の許可が要ると�
 
 ## License
 
-コードは MIT です。`assets/` の画像はパブリックドメインの絵画で、MIT の対象ではありません。
+コードは MIT です。`assets/monet/` の画像はパブリックドメインの絵画で、MIT の対象ではありません。
