@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, ProcessSpawnChunk, ProcessSpawnResult, SessionMessage, TurnUsage } from 'claude-code'
 
 const LAUNCH_MS = 1_733_000_000_789
+const PAINTING = /^https:\/\/raw\.githubusercontent\.com\/koh11235813\/claude-discord-mod\/main\/assets\/monet\/[a-z0-9-]+\.jpg$/
 
 const usage = (input: number, output: number, read: number, write: number): TurnUsage => ({
   input_tokens: input,
@@ -122,23 +123,16 @@ test(
     // The helper is spawned by work session.start leaves running.
     await clock.settle()
 
-    expect(writes).toEqual([
-      {
-        path: '/data/presence-s1.json',
-        text: JSON.stringify({
-          activity: {
-            details: 'Opus 5.5 · 考え中',
-            state: '12.3M tokens · ctx 42%',
-            timestamps: { start: Math.floor(LAUNCH_MS / 1000) },
-            assets: {
-              large_image:
-                'https://raw.githubusercontent.com/koh11235813/claude-discord-mod/main/assets/monet-japanese-bridge.jpg',
-              large_text: 'Claude Monet, The Japanese Bridge (The Water-Lily Pond), 1899',
-            },
-          },
-        }),
+    expect(writes.map(w => w.path)).toEqual(['/data/presence-s1.json'])
+    expect(activityOf(writes)).toEqual({
+      details: 'Opus 5.5 · 考え中',
+      state: '12.3M tokens · ctx 42%',
+      timestamps: { start: Math.floor(LAUNCH_MS / 1000) },
+      assets: {
+        large_image: expect.stringMatching(PAINTING),
+        large_text: expect.stringMatching(/^Claude Monet, .+, \d{4}( - \d{4})?$/),
       },
-    ])
+    })
     // The kit types no import.meta.url, and the plugin root's folder name differs
     // between a clone and an install, so only the part under the root is matched.
     expect(spawned).toEqual([
@@ -148,6 +142,35 @@ test(
     expect(toasts).toEqual([])
   },
 )
+
+test('each session draws its painting at random', { options: { clientId: '123' } }, async ($, on) => {
+  const { writes, clock } = engine(on)
+
+  for (let i = 0; i < 30; i++) await start($, true)
+  await clock.settle()
+
+  const images = writes.map(w => JSON.parse(w.text).activity.assets.large_image)
+  expect(images).toHaveLength(30)
+  for (const image of images) expect(image).toMatch(PAINTING)
+  // Thirty draws from nine paintings all landing on one has odds of about 1 in 10^27.
+  expect(new Set(images).size).toBeGreaterThan(1)
+})
+
+test("a session's painting stays the same as its numbers change", { options: { clientId: '123' } }, async ($, on) => {
+  const { writes, clock } = engine(on, { usages: [usage(1000, 0, 0, 0)] })
+
+  await start($, true)
+  await clock.settle()
+  for (let i = 0; i < 5; i++) {
+    await steps($, [undefined])
+    await clock.advance(5000)
+  }
+
+  const activities = writes.map(w => JSON.parse(w.text).activity)
+  expect(activities.map(a => a.state)).toEqual(['0', '1.0k', '2.0k', '3.0k', '4.0k', '5.0k'].map(n => `${n} tokens · ctx 42%`))
+  // A fresh draw at each refresh would match on all five only once in 9^5 runs.
+  expect(new Set(activities.map(a => a.assets.large_image)).size).toBe(1)
+})
 
 for (const [id, shown] of [
   ['claude-opus-5-5', 'Opus 5.5'],
