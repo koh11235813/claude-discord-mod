@@ -96,7 +96,9 @@ export const register: Register = (on, options) => {
       const activity = {
         details: `${displayModel(model)} · ${STATUS[info.state?.status ?? 'idle']}`,
         state: `${compact(total)} tokens · ctx ${Math.round(usage.context.percent ?? 0)}%`,
-        timestamps: { start: since },
+        // Seconds, not the Gateway table's milliseconds: the RPC SET_ACTIVITY
+        // example and Discord's SDK guides all send seconds on this path.
+        timestamps: { start: Math.floor(since / 1000) },
       }
       const text = JSON.stringify({ activity })
       if (text === written) return

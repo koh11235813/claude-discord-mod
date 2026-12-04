@@ -129,7 +129,7 @@ test(
           activity: {
             details: 'Opus 5.5 · 考え中',
             state: '12.3M tokens · ctx 42%',
-            timestamps: { start: LAUNCH_MS },
+            timestamps: { start: Math.floor(LAUNCH_MS / 1000) },
           },
         }),
       },
