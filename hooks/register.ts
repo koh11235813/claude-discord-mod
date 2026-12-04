@@ -15,11 +15,26 @@ const REFRESH_MS = 5000
 const HELPER = 'helper/discord-presence.py'
 
 // Claude Monet stands in for Claude: Anthropic's trademark guidelines allow its
-// logos only with prior approval, and this painting is in the public domain.
-const IMAGE = {
-  large_image:
-    'https://raw.githubusercontent.com/koh11235813/claude-discord-mod/main/assets/monet-japanese-bridge.jpg',
-  large_text: 'Claude Monet, The Japanese Bridge (The Water-Lily Pond), 1899',
+// logos only with prior approval, and these paintings are in the public domain.
+// Each is assets/monet/<file>.jpg, titled and dated as WikiArt gives it.
+const PAINTINGS = [
+  ['the-japanese-bridge-the-bridge-in-monet-s-garden-1896', "The Japanese Bridge (The Bridge in Monet's Garden), 1895 - 1896"],
+  ['the-japanese-bridge-the-water-lily-pond-1899', 'The Japanese Bridge (The Water-Lily Pond), 1897 - 1899'],
+  ['water-lilies-4', 'Water Lilies, 1904'],
+  ['water-lilies-7', 'Water Lilies, 1904'],
+  ['water-lilies-6', 'Water Lilies, 1904'],
+  ['impression-sunrise', 'Impression, sunrise, 1872'],
+  ['the-road-to-the-farm-of-saint-simeon-in-winter', 'The Road to the Farm of Saint-Simeon in Winter, 1867'],
+  ['portrait-of-jean-monet-wearing-a-hat-with-a-pompom', 'Portrait of Jean Monet Wearing a Hat with a Pompom, 1869'],
+  ['the-promenade-woman-with-a-parasol', 'The Promenade, Woman with a Parasol, 1875'],
+] as const
+const ASSETS = 'https://raw.githubusercontent.com/koh11235813/claude-discord-mod/main/assets/monet'
+
+// Drawn once per session: a new painting at each refresh would spend a send
+// of Discord's rate limit and make the picture flicker.
+const drawPainting = () => {
+  const [file, title] = PAINTINGS[crypto.getRandomValues(new Uint32Array(1))[0]! % PAINTINGS.length]!
+  return { large_image: `${ASSETS}/${file}.jpg`, large_text: `Claude Monet, ${title}` }
 }
 
 const sum = (u: ModelUsage) =>
@@ -92,6 +107,7 @@ export const register: Register = (on, options) => {
     const env = await $.process.hookEnv()
     const file = `${env.CLAUDE_PLUGIN_DATA}/presence-${await $.session.id()}.json`
     stateFile = file
+    const painting = drawPainting()
     let written = ''
     const refresh = async () => {
       const [model, info, usage, total, since] = await Promise.all([
@@ -107,7 +123,7 @@ export const register: Register = (on, options) => {
         // Seconds, not the Gateway table's milliseconds: the RPC SET_ACTIVITY
         // example and Discord's SDK guides all send seconds on this path.
         timestamps: { start: Math.floor(since / 1000) },
-        assets: IMAGE,
+        assets: painting,
       }
       const text = JSON.stringify({ activity })
       if (text === written) return
