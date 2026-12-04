@@ -1,0 +1,6 @@
+{
+  "name": "claude-discord-mod",
+  "description": "A Claude Code mod that shows your session as Discord Rich Presence",
+  "owner": { "name": "koh11235813" },
+  "plugins": [{ "name": "discord-presence", "source": "./" }]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "discord-presence",
+  "description": "Shows the model, what the session is doing, total tokens, context fill and time since launch as Discord Rich Presence",
+  "author": { "name": "koh11235813" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "clientId": {
+      "type": "string",
+      "title": "Discord Application ID",
+      "description": "The Application ID of a Discord application you made at discord.com/developers; its name is shown as the activity",
+      "default": ""
+    }
+  }
+}

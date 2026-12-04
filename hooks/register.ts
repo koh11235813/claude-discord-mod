@@ -1,0 +1,141 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, ModelUsage, Register, SessionState } from 'claude-code'
+
+// Kept in $.state so a reload of the module does not zero them.
+const tokens = atom({ plugin: 'discord-presence', key: 'tokens' } as const, 0)
+const launchedAt = atom({ plugin: 'discord-presence', key: 'launchedAt' } as const, 0)
+
+const STATUS: Record<SessionState['status'], string> = {
+  busy: '考え中',
+  waiting: '入力待ち',
+  idle: '待機中',
+}
+
+const REFRESH_MS = 5000
+const HELPER = 'helper/discord-presence.py'
+
+const sum = (u: ModelUsage) =>
+  u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
+
+const compact = (n: number) => {
+  for (const [unit, size] of [['B', 1e9], ['M', 1e6], ['k', 1e3]] as const) {
+    const shown = (n / size).toFixed(1)
+    // Compared after rounding, or 999,950 would read 1000.0k instead of 1.0M.
+    if (Number(shown) >= 1) return `${shown}${unit}`
+  }
+  return String(n)
+}
+
+// claude-opus-5-5 → Opus 5.5. An 8-digit part (claude-opus-4-20250514) is a
+// release date, not a version number. The profile is public, so an id with no
+// claude-* in it (a Bedrock ARN can hold an AWS account id) shows as "Claude".
+const displayModel = (id: string) => {
+  const at = id.lastIndexOf('claude-')
+  const [, family, ...rest] = at < 0 ? [] : id.slice(at).split('-')
+  const [major, minor] = rest
+    .map(part => /^\d+/.exec(part)?.[0])
+    .filter((n): n is string => n !== undefined && n.length <= 2)
+  if (!family || !major) return 'Claude'
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ''}`
+}
+
+// $.state may start over at a /clear; a 0 there would be sent as a 1970 start.
+const launchTime = async ($: EngineInterface) => {
+  const at = await read($, launchedAt)
+  if (at !== 0) return at
+  const now = await $.clock.now()
+  await update($, launchedAt, () => now)
+  return now
+}
+
+export const register: Register = (on, options) => {
+  const clientId = typeof options.clientId === 'string' ? options.clientId.trim() : ''
+  let stateFile: string | undefined
+
+  // Every model request is one step in exactly one loop (main or a subagent),
+  // so summing here counts subagents once and updates mid-turn.
+  on('turn.step', async function* ($, e, next) {
+    const step = yield* next(e)
+    const u = step.usage
+    if (u) await update($, tokens, n => n + sum(u))
+    return step
+  })
+
+  // A compaction's summarizer request is no turn step.
+  on('session.compact', async ($, e, next) => {
+    const compacted = await next(e)
+    const u = compacted.skip === undefined ? compacted.usage : undefined
+    if (u) await update($, tokens, n => n + sum(u))
+    return compacted
+  })
+
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+    // A `claude -p` run would steal the presence from the interactive session.
+    if (!e.isInteractive) return started
+    await launchTime($)
+    if (!clientId) {
+      $.ui.toast(
+        'discord-presence: /config で Discord Application ID (clientId) を設定してください（反映されなければ再起動）',
+      )
+      return started
+    }
+
+    const env = await $.process.hookEnv()
+    const file = `${env.CLAUDE_PLUGIN_DATA}/presence-${await $.session.id()}.json`
+    stateFile = file
+    let written = ''
+    const refresh = async () => {
+      const [model, info, usage, total, since] = await Promise.all([
+        $.session.model(),
+        $.session.info(),
+        $.session.usage(),
+        read($, tokens),
+        launchTime($),
+      ])
+      const activity = {
+        details: `${displayModel(model)} · ${STATUS[info.state?.status ?? 'idle']}`,
+        state: `${compact(total)} tokens · ctx ${Math.round(usage.context.percent ?? 0)}%`,
+        timestamps: { start: since },
+      }
+      const text = JSON.stringify({ activity })
+      if (text === written) return
+      await $.fs.write(file, text)
+      written = text
+    }
+
+    await refresh().catch(err => $.ui.toast(`discord-presence: 状態ファイルを書けません: ${String(err)}`))
+    $.clock.every(REFRESH_MS, () => {
+      refresh().catch(err => $.ui.log(`refresh failed: ${String(err)}`, { to: 'debug' }))
+    })
+
+    // The loop is the helper's life: the engine kills it when the module unloads.
+    void (async () => {
+      const helper = $.process.spawn({
+        argv: ['python3', `${$.plugin.root}/${HELPER}`, clientId, file],
+      })
+      for await (const { text } of helper) {
+        $.ui.log(text.trimEnd(), { to: 'debug' })
+        // The helper keeps retrying both of these and prints each once per outage.
+        if (text.includes('handshake refused')) $.ui.toast(text.trim())
+        if (text.includes('no Discord IPC socket found')) {
+          $.ui.toast('discord-presence: Discord が見つかりません（起動すれば自動で繋がります）')
+        }
+      }
+      const { code, signal } = await helper.result
+      $.ui.log(`helper exited: code=${code} signal=${signal}`, { to: 'debug' })
+      // A signal is the engine ending it with the session or a reload.
+      if (code !== null) $.ui.toast(`discord-presence: helper が終了しました (exit ${code})`)
+    })().catch(err => $.ui.toast(`discord-presence: helper を起動できません: ${String(err)}`))
+
+    return started
+  })
+
+  // After a /clear or a /resume the process, the helper and the timer go on with this file.
+  on('session.end', async ($, e, next) => {
+    if (stateFile && e.reason !== 'clear' && e.reason !== 'resume') {
+      await $.fs.remove(stateFile).catch(() => {})
+    }
+    return next(e)
+  })
+}
