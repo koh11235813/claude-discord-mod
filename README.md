@@ -47,10 +47,11 @@ claude plugin install discord-presence --marketplace koh11235813/claude-discord-
 | 1行目 | モデル名と、セッションの状態（考え中・入力待ち・待機中） |
 | 2行目 | 起動してからの token の合計と、context window の使用率 |
 | 経過時間 | Claude Code を起動してからの時間 |
+| 画像 | Claude Monet の「The Japanese Bridge (The Water-Lily Pond)」（ホバーで作品名） |
 
 - モデル名は ID を短くして出します（`claude-opus-5-5` は Opus 5.5、`claude-haiku-4-5-20251001` は Haiku 4.5）。`claude-` を含まない ID（Bedrock の ARN など）は「Claude」とだけ出します。プロフィールは他人から見えるので、アカウント ID などを出さないためです。
 - token の合計は、input・output・cache 読み出し・cache 書き込みの4種を、subagent と compaction の分も含めて足したものです。
-- 送るのはこの表の中身だけです。パス、repo 名、プロンプトの文面は送りません。
+- 送るのはこの表の中身と、画像の URL だけです。パス、repo 名、プロンプトの文面は送りません。
 
 ## 仕組み
 
@@ -71,7 +72,7 @@ claude plugin install discord-presence --marketplace koh11235813/claude-discord-
 ## 制限
 
 - token の合計は `/cost` より少なめに出ます。advisor、Web ツール、auto mode の classifier、他の mod のモデル呼び出しは数えていません。
-- 画像は出しません。表示には画像の指定（`assets`）を含めていません。
+- 画像は GitHub 上のこの repo の `assets/` から Discord が取りに行きます。repo の名前や置き場所を変えると、画像は出なくなります。
 
 ## 開発
 
@@ -80,6 +81,14 @@ claude plugin test .
 cd helper && python3 -m unittest test_discord_presence.py
 ```
 
+## 画像について
+
+Anthropic のロゴは、商標ガイドラインで事前の許可が要るとされているので使っていません。代わりに、同じ「Claude」の Claude Monet の絵を使っています。
+
+- 作品: Claude Monet, *The Japanese Bridge (The Water-Lily Pond)*, 1899（National Gallery, London）
+- 取得元: [WikiArt](https://www.wikiart.org/en/claude-monet/the-japanese-bridge-the-water-lily-pond)。作品ページでパブリックドメインと表示され、パブリックドメインの作品の画像は複製・配布・表示を無制限に許すと書かれています。
+- 加工: 中央を正方形に切り抜き、1024×1024 に縮小しました。
+
 ## License
 
-MIT
+コードは MIT です。`assets/` の画像はパブリックドメインの絵画で、MIT の対象ではありません。

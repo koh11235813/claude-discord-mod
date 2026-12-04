@@ -130,6 +130,11 @@ test(
             details: 'Opus 5.5 · 考え中',
             state: '12.3M tokens · ctx 42%',
             timestamps: { start: Math.floor(LAUNCH_MS / 1000) },
+            assets: {
+              large_image:
+                'https://raw.githubusercontent.com/koh11235813/claude-discord-mod/main/assets/monet-japanese-bridge.jpg',
+              large_text: 'Claude Monet, The Japanese Bridge (The Water-Lily Pond), 1899',
+            },
           },
         }),
       },

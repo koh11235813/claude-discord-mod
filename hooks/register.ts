@@ -14,6 +14,14 @@ const STATUS: Record<SessionState['status'], string> = {
 const REFRESH_MS = 5000
 const HELPER = 'helper/discord-presence.py'
 
+// Claude Monet stands in for Claude: Anthropic's trademark guidelines allow its
+// logos only with prior approval, and this painting is in the public domain.
+const IMAGE = {
+  large_image:
+    'https://raw.githubusercontent.com/koh11235813/claude-discord-mod/main/assets/monet-japanese-bridge.jpg',
+  large_text: 'Claude Monet, The Japanese Bridge (The Water-Lily Pond), 1899',
+}
+
 const sum = (u: ModelUsage) =>
   u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens
 
@@ -99,6 +107,7 @@ export const register: Register = (on, options) => {
         // Seconds, not the Gateway table's milliseconds: the RPC SET_ACTIVITY
         // example and Discord's SDK guides all send seconds on this path.
         timestamps: { start: Math.floor(since / 1000) },
+        assets: IMAGE,
       }
       const text = JSON.stringify({ activity })
       if (text === written) return
