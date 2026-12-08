@@ -45,6 +45,7 @@ const engine = (on: On, setup: Setup = {}) => {
     }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.attach', (_, e) => ({ clientId: e.clientId }))
   on('session.model', () => ({ value: model }))
   on('session.info', () => ({ value: { transcriptPath: '', state: { status: 'busy' } } }))
   on('session.usage', () => ({
@@ -77,8 +78,9 @@ const steps = async ($: Engine, agentIds: (string | undefined)[]) => {
   }
 }
 
+// A `-p` run or an SDK host has no surface at start, as the engine reports it.
 const start = ($: Engine, isInteractive: boolean) =>
-  $.session.start({ cwd: '/', surface: 'terminal', isInteractive })
+  $.session.start({ cwd: '/', surface: isInteractive ? 'terminal' : null, isInteractive })
 
 const activityOf = (writes: { text: string }[]) => JSON.parse(writes[0]?.text ?? '{}').activity
 
@@ -264,4 +266,16 @@ test('a non-interactive session writes nothing and spawns nothing', { options: {
 
   expect(writes).toEqual([])
   expect(spawned).toEqual([])
+})
+
+test('an SDK-hosted session starts once a surface attaches, and only once', { options: { clientId: '123' } }, async ($, on) => {
+  const { writes, spawned, clock } = engine(on)
+
+  await start($, false)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:second' })
+  await clock.settle()
+
+  expect(writes.length).toBeGreaterThan(0)
+  expect(spawned).toHaveLength(1)
 })

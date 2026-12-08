@@ -71,6 +71,68 @@ const launchTime = async ($: EngineInterface) => {
   return now
 }
 
+// Returns the state file the presence is written to, or undefined when none is.
+const begin = async ($: EngineInterface, clientId: string): Promise<string | undefined> => {
+  await launchTime($)
+  if (!clientId) {
+    $.ui.toast(
+      'discord-presence: /config で Discord Application ID (clientId) を設定してください（反映されなければ再起動）',
+    )
+    return
+  }
+
+  const env = await $.process.hookEnv()
+  const file = `${env.CLAUDE_PLUGIN_DATA}/presence-${await $.session.id()}.json`
+  const painting = drawPainting()
+  let written = ''
+  const refresh = async () => {
+    const [model, info, usage, total, since] = await Promise.all([
+      $.session.model(),
+      $.session.info(),
+      $.session.usage(),
+      read($, tokens),
+      launchTime($),
+    ])
+    const activity = {
+      details: `${displayModel(model)} · ${STATUS[info.state?.status ?? 'idle']}`,
+      state: `${compact(total)} tokens · ctx ${Math.round(usage.context.percent ?? 0)}%`,
+      // Seconds, not the Gateway table's milliseconds: the RPC SET_ACTIVITY
+      // example and Discord's SDK guides all send seconds on this path.
+      timestamps: { start: Math.floor(since / 1000) },
+      assets: painting,
+    }
+    const text = JSON.stringify({ activity })
+    if (text === written) return
+    await $.fs.write(file, text)
+    written = text
+  }
+
+  await refresh().catch(err => $.ui.toast(`discord-presence: 状態ファイルを書けません: ${String(err)}`))
+  $.clock.every(REFRESH_MS, () => {
+    refresh().catch(err => $.ui.log(`refresh failed: ${String(err)}`, { to: 'debug' }))
+  })
+
+  // The loop is the helper's life: the engine kills it when the module unloads.
+  void (async () => {
+    const helper = $.process.spawn({
+      argv: ['python3', `${$.plugin.root}/${HELPER}`, clientId, file],
+    })
+    for await (const { text } of helper) {
+      $.ui.log(text.trimEnd(), { to: 'debug' })
+      // The helper keeps retrying both of these and prints each once per outage.
+      if (text.includes('handshake refused')) $.ui.toast(text.trim())
+      if (text.includes('no Discord IPC socket found')) {
+        $.ui.toast('discord-presence: Discord が見つかりません（起動すれば自動で繋がります）')
+      }
+    }
+    const { code, signal } = await helper.result
+    $.ui.log(`helper exited: code=${code} signal=${signal}`, { to: 'debug' })
+    // A signal is the engine ending it with the session or a reload.
+    if (code !== null) $.ui.toast(`discord-presence: helper が終了しました (exit ${code})`)
+  })().catch(err => $.ui.toast(`discord-presence: helper を起動できません: ${String(err)}`))
+  return file
+}
+
 export const register: Register = (on, options) => {
   const clientId = typeof options.clientId === 'string' ? options.clientId.trim() : ''
   let stateFile: string | undefined
@@ -92,70 +154,27 @@ export const register: Register = (on, options) => {
     return compacted
   })
 
+  let begun = false
+
+  // A `claude -p` run would steal the presence from the interactive session, and
+  // draws nowhere. The desktop app's SDK-hosted session is no more interactive
+  // than it, but a surface attaches after start, so that is the second way in.
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    // A `claude -p` run would steal the presence from the interactive session.
-    if (!e.isInteractive) return started
-    await launchTime($)
-    if (!clientId) {
-      $.ui.toast(
-        'discord-presence: /config で Discord Application ID (clientId) を設定してください（反映されなければ再起動）',
-      )
-      return started
+    if (e.isInteractive || e.surface !== null) {
+      begun = true
+      stateFile = await begin($, clientId)
     }
-
-    const env = await $.process.hookEnv()
-    const file = `${env.CLAUDE_PLUGIN_DATA}/presence-${await $.session.id()}.json`
-    stateFile = file
-    const painting = drawPainting()
-    let written = ''
-    const refresh = async () => {
-      const [model, info, usage, total, since] = await Promise.all([
-        $.session.model(),
-        $.session.info(),
-        $.session.usage(),
-        read($, tokens),
-        launchTime($),
-      ])
-      const activity = {
-        details: `${displayModel(model)} · ${STATUS[info.state?.status ?? 'idle']}`,
-        state: `${compact(total)} tokens · ctx ${Math.round(usage.context.percent ?? 0)}%`,
-        // Seconds, not the Gateway table's milliseconds: the RPC SET_ACTIVITY
-        // example and Discord's SDK guides all send seconds on this path.
-        timestamps: { start: Math.floor(since / 1000) },
-        assets: painting,
-      }
-      const text = JSON.stringify({ activity })
-      if (text === written) return
-      await $.fs.write(file, text)
-      written = text
-    }
-
-    await refresh().catch(err => $.ui.toast(`discord-presence: 状態ファイルを書けません: ${String(err)}`))
-    $.clock.every(REFRESH_MS, () => {
-      refresh().catch(err => $.ui.log(`refresh failed: ${String(err)}`, { to: 'debug' }))
-    })
-
-    // The loop is the helper's life: the engine kills it when the module unloads.
-    void (async () => {
-      const helper = $.process.spawn({
-        argv: ['python3', `${$.plugin.root}/${HELPER}`, clientId, file],
-      })
-      for await (const { text } of helper) {
-        $.ui.log(text.trimEnd(), { to: 'debug' })
-        // The helper keeps retrying both of these and prints each once per outage.
-        if (text.includes('handshake refused')) $.ui.toast(text.trim())
-        if (text.includes('no Discord IPC socket found')) {
-          $.ui.toast('discord-presence: Discord が見つかりません（起動すれば自動で繋がります）')
-        }
-      }
-      const { code, signal } = await helper.result
-      $.ui.log(`helper exited: code=${code} signal=${signal}`, { to: 'debug' })
-      // A signal is the engine ending it with the session or a reload.
-      if (code !== null) $.ui.toast(`discord-presence: helper が終了しました (exit ${code})`)
-    })().catch(err => $.ui.toast(`discord-presence: helper を起動できません: ${String(err)}`))
-
     return started
+  })
+
+  on('session.attach', async ($, e, next) => {
+    const attached = await next(e)
+    if (!begun) {
+      begun = true
+      stateFile = await begin($, clientId)
+    }
+    return attached
   })
 
   // After a /clear or a /resume the process, the helper and the timer go on with this file.
