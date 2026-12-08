@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Relay the newest presence-*.json in a folder to the local Discord client as Rich Presence.
+"""Relay the newest live session's presence-*.json beside the state file to the local Discord client.
 
-Usage: discord-presence.py <client_id> <folder>
+Usage: discord-presence.py <client_id> <state_file>
 """
 import fcntl
 import glob
@@ -114,8 +114,20 @@ def read_state(path):
     return state if isinstance(state, dict) and "activity" in state else None
 
 
+def alive(path):
+    try:
+        with open(path, "rb") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True  # a helper holds it
+    except OSError:
+        return False  # e.g. the session's end removed the file
+    return False  # nobody held it; closing the file released our lock at once
+
+
 # The mod rewrites a session's file only when its text changes, so the newest
 # file is the session that moved last, not the one that started first.
+# A file no helper holds has no session that can keep it current, e.g. one killed without cleanup; skip it.
 def read_newest_state(folder):
     entries = []
     for path in glob.glob(os.path.join(folder, "presence-*.json")):
@@ -123,12 +135,20 @@ def read_newest_state(folder):
             entries.append((os.stat(path).st_mtime_ns, path))
         except OSError:
             pass  # a session's end can remove its file between the listing and this stat
-    newest = max(entries, default=None)
-    return read_state(newest[1]) if newest else None
+    for _, path in sorted(entries, reverse=True):
+        if alive(path):
+            return read_state(path)
+    return None
 
 
 def main():
-    client_id, folder = sys.argv[1], sys.argv[2]
+    client_id, path = sys.argv[1], sys.argv[2]
+    folder = os.path.dirname(os.path.abspath(path))
+    # Marks this session live: the kernel drops the lock when this helper dies, even by SIGKILL,
+    # so a killed session's file reads as dead to the other helpers. Blocking, because
+    # another helper's alive() probe holds LOCK_EX on it for an instant.
+    own = open(path, "a")
+    fcntl.flock(own, fcntl.LOCK_SH)
     parent = os.getppid()
     sock, sent, last_send, next_connect = None, None, float("-inf"), 0.0
     lock, locked = open(os.path.join(folder, "presence.lock"), "a"), False

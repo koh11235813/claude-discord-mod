@@ -115,7 +115,7 @@ test("a compaction's summarizer request adds to the total", async ($, on) => {
 })
 
 test(
-  'session start writes the presence file and spawns the helper on the data folder',
+  'session start writes the presence file and spawns the helper on it',
   { options: { clientId: '123' } },
   async ($, on) => {
     const { writes, spawned, toasts, clock } = engine(on, { usages: [usage(12_000_000, 345_678, 0, 0)] })
@@ -138,7 +138,7 @@ test(
     // The kit types no import.meta.url, and the plugin root's folder name differs
     // between a clone and an install, so only the part under the root is matched.
     expect(spawned).toEqual([
-      ['python3', expect.stringMatching(/^\/.+\/helper\/discord-presence\.py$/), '123', '/data'],
+      ['python3', expect.stringMatching(/^\/.+\/helper\/discord-presence\.py$/), '123', '/data/presence-s1.json'],
     ])
     // The engine ending the helper with a signal is no failure to report.
     expect(toasts).toEqual([])

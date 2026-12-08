@@ -2,6 +2,7 @@
 
 Run: python3 -m unittest -v test_discord_presence.py
 """
+import fcntl
 import json
 import os
 import queue
@@ -115,12 +116,12 @@ class DiscordPresenceTest(unittest.TestCase):
         with open(state or self.state, "w") as f:
             json.dump({"activity": activity}, f)
 
-    def command(self, client_id="123"):
-        return [sys.executable, "-c", LAUNCH, HELPER, client_id, self.dir]
+    def command(self, client_id="123", state=None):
+        return [sys.executable, "-c", LAUNCH, HELPER, client_id, state or self.state]
 
-    def start(self, client_id="123"):
+    def start(self, client_id="123", state=None):
         self.proc = subprocess.Popen(
-            self.command(client_id), env=self.env, stdin=subprocess.DEVNULL,
+            self.command(client_id, state), env=self.env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.addCleanup(self.stop, self.proc)
         return self.proc
@@ -131,10 +132,21 @@ class DiscordPresenceTest(unittest.TestCase):
             proc.terminate()
         return proc.communicate(timeout=5)[0]
 
-    def start_two_helpers(self):
-        """Starts two helpers on one folder holding one state file; returns {pid: proc}."""
-        self.write_activity({"details": "x"})
-        return {proc.pid: proc for proc in (self.start(), self.start())}
+    def start_two_sessions(self):
+        """Starts two helpers on state files in one directory; returns {pid: (proc, activity)}."""
+        helpers = {}
+        for name in ("a", "b"):
+            state, activity = os.path.join(self.dir, f"presence-{name}.json"), {"details": name}
+            self.write_activity(activity, state)
+            proc = self.start(state=state)
+            helpers[proc.pid] = (proc, activity)
+        return helpers
+
+    def hold(self, path):
+        """Takes a shared lock on path, as another live session's helper does."""
+        f = open(path, "rb")
+        fcntl.flock(f, fcntl.LOCK_SH)
+        self.addCleanup(f.close)
 
     def write_two_sessions(self):
         """Writes presence-a.json and a newer presence-b.json; returns their paths."""
@@ -256,40 +268,58 @@ class DiscordPresenceTest(unittest.TestCase):
 
     def test_only_lock_holder_talks_to_discord_until_it_is_killed(self):
         self.serve()
-        helpers = self.start_two_helpers()
+        helpers = self.start_two_sessions()
         frames = self.frames_within(1.5)
         self.assertEqual([op for op, _ in frames].count(0), 1, frames)
         holder, = {json.loads(data)["args"]["pid"] for op, data in frames if op == 1}
         os.kill(holder, signal.SIGKILL)
-        waiter, = [pid for pid in helpers if pid != holder]
+        (waiter, (_, activity)), = [(pid, h) for pid, h in helpers.items() if pid != holder]
         self.expect(0)
-        msg = self.expect_activity({"details": "x"})
+        msg = self.expect_activity(activity)
         self.assertEqual(msg["args"]["pid"], waiter)
 
     def test_waiting_helper_reports_waiting_once(self):
         self.serve()
-        helpers = self.start_two_helpers()
+        helpers = self.start_two_sessions()
         self.expect(0)
         holder = json.loads(self.expect(1))["args"]["pid"]
         time.sleep(1.0)  # about ten poll ticks
-        waiter, = [proc for pid, proc in helpers.items() if pid != holder]
+        (waiter, _), = [h for pid, h in helpers.items() if pid != holder]
         output = self.stop(waiter)
         self.assertEqual(output.count("waiting: another session holds the presence"), 1, output)
 
-    def test_sends_the_most_recently_written_session(self):
+    def test_sends_the_newest_live_session(self):
         self.serve()
-        a, _ = self.write_two_sessions()
-        self.start()
+        a, b = self.write_two_sessions()
+        self.hold(b)
+        self.start(state=a)
         self.expect_activity({"details": "b"})
         self.write_activity({"details": "a2"}, a)
         self.expect_activity({"details": "a2"})
 
     def test_ended_session_gives_way_to_the_next_most_recent(self):
         self.serve()
-        _, b = self.write_two_sessions()
-        self.start()
+        a, b = self.write_two_sessions()
+        self.hold(b)
+        self.start(state=a)
         self.expect_activity({"details": "b"})
         os.remove(b)
+        self.expect_activity({"details": "a"})
+
+    def test_skips_a_newer_file_that_no_session_holds(self):
+        self.serve()
+        a, _ = self.write_two_sessions()
+        self.start(state=a)
+        self.expect_activity({"details": "a"})
+
+    def test_skips_the_file_of_a_killed_session(self):
+        self.serve()
+        a, b = self.write_two_sessions()
+        killed = self.start(state=b)
+        self.expect_activity({"details": "b"})
+        self.start(state=a)
+        os.kill(killed.pid, signal.SIGKILL)  # b's file stays, as when a session is killed
+        self.expect(0)
         self.expect_activity({"details": "a"})
 
     def test_missing_socket_is_reported_once_and_retried(self):
