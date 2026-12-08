@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Relay {"activity": ...} from a state file to the local Discord client as Rich Presence.
+"""Relay the newest presence-*.json in a folder to the local Discord client as Rich Presence.
 
-Usage: discord-presence.py <client_id> <state_file>
+Usage: discord-presence.py <client_id> <folder>
 """
 import fcntl
+import glob
 import json
 import os
 import select
@@ -113,11 +114,24 @@ def read_state(path):
     return state if isinstance(state, dict) and "activity" in state else None
 
 
+# The mod rewrites a session's file only when its text changes, so the newest
+# file is the session that moved last, not the one that started first.
+def read_newest_state(folder):
+    entries = []
+    for path in glob.glob(os.path.join(folder, "presence-*.json")):
+        try:
+            entries.append((os.stat(path).st_mtime_ns, path))
+        except OSError:
+            pass  # a session's end can remove its file between the listing and this stat
+    newest = max(entries, default=None)
+    return read_state(newest[1]) if newest else None
+
+
 def main():
-    client_id, path = sys.argv[1], sys.argv[2]
+    client_id, folder = sys.argv[1], sys.argv[2]
     parent = os.getppid()
     sock, sent, last_send, next_connect = None, None, float("-inf"), 0.0
-    lock, locked = open(os.path.join(os.path.dirname(os.path.abspath(path)), "presence.lock"), "a"), False
+    lock, locked = open(os.path.join(folder, "presence.lock"), "a"), False
     # A changed ppid means Claude Code died and we were reparented; leaving would clear the presence.
     while os.getppid() == parent:
         if not locked:
@@ -129,7 +143,7 @@ def main():
                 say("waiting: another session holds the presence")
                 time.sleep(POLL)
                 continue
-        state = read_state(path)
+        state = read_newest_state(folder)
         try:
             if sock is None and time.monotonic() >= next_connect:
                 next_connect = time.monotonic() + RETRY

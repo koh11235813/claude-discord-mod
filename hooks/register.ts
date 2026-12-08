@@ -82,7 +82,9 @@ const begin = async ($: EngineInterface, clientId: string): Promise<string | und
   }
 
   const env = await $.process.hookEnv()
-  const file = `${env.CLAUDE_PLUGIN_DATA}/presence-${await $.session.id()}.json`
+  // No undefined check: hookEnv rejects when it cannot make the data folder.
+  const folder = env.CLAUDE_PLUGIN_DATA!
+  const file = `${folder}/presence-${await $.session.id()}.json`
   const painting = drawPainting()
   let written = ''
   const refresh = async () => {
@@ -115,7 +117,7 @@ const begin = async ($: EngineInterface, clientId: string): Promise<string | und
   // The loop is the helper's life: the engine kills it when the module unloads.
   void (async () => {
     const helper = $.process.spawn({
-      argv: ['python3', `${$.plugin.root}/${HELPER}`, clientId, file],
+      argv: ['python3', `${$.plugin.root}/${HELPER}`, clientId, folder],
     })
     for await (const { text } of helper) {
       $.ui.log(text.trimEnd(), { to: 'debug' })

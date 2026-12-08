@@ -52,8 +52,8 @@ claude plugin install discord-presence --marketplace koh11235813/claude-discord-
 ## 仕組み
 
 - mod が5秒ごとに表示の中身を見て、変わっていればプラグインのデータフォルダの `presence-<session id>.json` に書きます。
-- mod がセッションごとに起動する `helper/discord-presence.py` が、Discord の IPC ソケットに繋いだままそのファイルを読み、`SET_ACTIVITY` で送ります。Discord の制限に合わせ、送るのは15秒に1回までです。Discord を再起動すれば自分で繋ぎ直します。
-- 対話セッションを複数開いているときは、先に起動したセッションの helper だけが `flock` でロックを持って表示します。そのセッションを閉じると、待っていた次のセッションの表示に替わります。
+- mod がセッションごとに起動する `helper/discord-presence.py` が、Discord の IPC ソケットに繋いだまま、データフォルダの `presence-*.json` のうち最後に書かれたものを読み、`SET_ACTIVITY` で送ります。Discord の制限に合わせ、送るのは15秒に1回までです。Discord を再起動すれば自分で繋ぎ直します。
+- 対話セッションを複数開いているときは、最後に動いたセッション（状態・token・context の表示が最後に変わったセッション）を出します。Discord に繋ぐのは、`flock` でロックを取った helper 1つだけです。表示中のセッションを閉じるとそのファイルが消え、残りのうち最後に動いたセッションの表示に替わります。ロックを持つ helper のセッションを閉じると、待っていた helper のどれかがロックを取って繋ぎ直します。
 - `claude -p` の実行では何もしません。対話セッションの表示を奪わないためです。
 
 ## 通知
@@ -69,6 +69,7 @@ claude plugin install discord-presence --marketplace koh11235813/claude-discord-
 
 - token の合計は `/cost` より少なめに出ます。advisor、Web ツール、auto mode の classifier、他の mod のモデル呼び出しは数えていません。
 - 画像は GitHub 上のこの repo の `assets/monet/` から Discord が取りに行きます。
+- プロセスを kill されたときなど、後始末をせずに終わったセッションのファイルは残ります。ほかのセッションが動かない間は、終わったセッションがそのまま表示され続けてしまいます。ほかのセッションが動けば、そちらのファイルのほうが新しくなるので表示は替わります。ただ、ファイルは残ったままなので、動いたほうのセッションを閉じると、終わったセッションがまた表示されてしまう事があります。
 
 ## 開発
 
